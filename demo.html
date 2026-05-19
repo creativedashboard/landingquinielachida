@@ -487,7 +487,8 @@ html[data-ucolor] .fn-btn{background:var(--uc)}
       <div style="font-size:11px;color:#92400e;line-height:1.3">Esto es una vista previa. Crea tu propia quiniela 👉</div>
     </div>
   </div>
-  <div style="display:flex;gap:8px;flex-shrink:0">
+  <div style="display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap">
+    <button onclick="try{sessionStorage.removeItem('demoTourCompleted')}catch(e){};startDemoTour()" style="padding:8px 12px;background:transparent;color:#92400e;border:1.5px dashed #d97706;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;white-space:nowrap;font-family:'DM Sans',sans-serif">🎬 Ver tour</button>
     <a href="https://criscriscris.gumroad.com/l/quinielachida" target="_blank" style="padding:8px 14px;background:#92400e;color:#fff;border-radius:7px;text-decoration:none;font-size:12px;font-weight:800;white-space:nowrap">🛒 Comprar ($15)</a>
     <a href="https://quinielachida.com/" style="padding:8px 12px;background:#fff;color:#92400e;border:1.5px solid #92400e;border-radius:7px;text-decoration:none;font-size:12px;font-weight:700;white-space:nowrap">✕ Salir</a>
   </div>
@@ -497,6 +498,27 @@ html[data-ucolor] .fn-btn{background:var(--uc)}
   body{padding-top:64px}
   @media (max-width:600px){body{padding-top:88px}}
   #screen-loading,#screen-login,#screen-setup{padding-top:80px!important}
+  /* Push bracket overlay below banner so it doesn't cover it */
+  #bracket-overlay{top:64px!important}
+  @media (max-width:600px){#bracket-overlay{top:88px!important}}
+  /* Same for confirm/terms/modal-overlay so banner stays visible */
+  #confirm-modal,#terms-modal,#modal-overlay{padding-top:80px!important}
+  /* DEMO: disable all group inputs EXCEPT Group A */
+  input[data-goalinput="1"]:not([data-g="A"]){
+    pointer-events:none!important;
+    opacity:.55;
+    cursor:not-allowed!important;
+    background:#f1f5f9!important;
+  }
+  /* DEMO: visual hint on Group A — soft yellow glow */
+  input[data-goalinput="1"][data-g="A"]{
+    border-color:#f59e0b!important;
+    box-shadow:0 0 0 2px rgba(245,158,11,.1);
+  }
+  input[data-goalinput="1"][data-g="A"]:focus{
+    border-color:#d97706!important;
+    box-shadow:0 0 0 3px rgba(245,158,11,.3);
+  }
 </style>
 
 <!-- ── LOADING ─────────────────────────────────────── -->
@@ -783,11 +805,21 @@ html[data-ucolor] .fn-btn{background:var(--uc)}
     }
     return p;
   }
+  // For visitor: same as others BUT Group A is empty (they'll fill it in)
+  function makeVisitorPicks(){
+    const p=makePicks(99);
+    p.grupos['A']={matches:Array.from({length:6},()=>({a:null,b:null}))};
+    return p;
+  }
 
   const demoPicks={};
   let seed=10;
   for(const uid of Object.keys(demoUsers)){
-    demoPicks[uid]=makePicks(seed);
+    if(uid==='demo_visitor'){
+      demoPicks[uid]=makeVisitorPicks();
+    }else{
+      demoPicks[uid]=makePicks(seed);
+    }
     seed+=37;
   }
 
@@ -4706,47 +4738,487 @@ function renderFloatNext(){
 }
 
 // ═══════════════════════════════════════════════════════════════
-// DEMO MODE — INTERCEPT ALL WRITE ACTIONS
-// Show "demo mode" message and prevent any data modification
+// DEMO MODE — PLAYGROUND OVERRIDES
+// Allow visitor to modify their OWN picks (grupos + bracket).
+// Block destructive/admin actions. Disable screenshots.
+// Data is in-memory only; refresh resets everything.
 // ═══════════════════════════════════════════════════════════════
 (function applyDemoOverrides(){
-  function demoBlock(){
-    alert('📺 Esto es una DEMO\n\nLas acciones de modificar datos están deshabilitadas en el modo demo.\n\nPara armar tu propia quiniela y jugar con tus amigos, compra una licencia en quinielachida.com');
+  function demoBlock(msg){
+    return function(){
+      alert(msg||'📺 Esto es una DEMO\n\nEsta acción está deshabilitada.\n\nPara armar tu propia quiniela y jugar con tus amigos, compra una licencia en quinielachida.com');
+    };
   }
-  // List of functions that modify data — replace each with demoBlock
-  const blockedFns=[
-    'setGroupScore','setT8','setR32','setR16','setQF','setSF','setFin','setThr',
-    'randomFillGroups','adminRandomFillGroups','clearAllPicks',
-    'activateLicenseAndCreateCommunity','doActivateLicense','doJoinWithCode',
-    'doSaveDisplayName','showEditName',
-    'doEmailSignIn','doEmailSignUp','doPasswordReset','googleSignIn',
-    'adminGenerateLicenses','adminRevokeLicense','adminDownloadLicensesCSV',
-    'adminToggleCommunityAdmin','openStage2','resetStage2',
-    'adminDeleteUser','adminAssignToCommunity','moveMember',
-    'adminDeleteCommunity','adminRegenerateInviteCode','adminEditCommunityName',
-    'adminRestoreBackup','saveAdminResults','scheduleSavePicks',
-    'selectSetupColor','selectLicenseColor','selectQuinielaMode',
-    'showSetupView','showSuperAdminInput','showSuperAdminLink',
-    'copySuccessCode','copySuccessLink','shareSuccessWhatsApp'
-  ];
-  // For these, we allow them but they're harmless (just navigation/display)
-  const allowedFns=['selectSetupColor','selectLicenseColor','selectQuinielaMode',
-    'showSetupView','copySuccessCode','copySuccessLink','shareSuccessWhatsApp'];
-  for(const fn of blockedFns){
-    if(allowedFns.includes(fn))continue;
+  // Block destructive / admin actions
+  const blockedFns={
+    'activateLicenseAndCreateCommunity':'📺 Demo: No puedes activar licencias aquí. ¡Compra la tuya!',
+    'doActivateLicense':'📺 Demo: Compra una licencia para crear tu propia quiniela.',
+    'doJoinWithCode':'📺 Demo: Esta es solo una vista previa.',
+    'doEmailSignIn':'📺 Demo: No hay login en la demo.',
+    'doEmailSignUp':'📺 Demo: No hay registro en la demo.',
+    'doPasswordReset':'📺 Demo: No aplica en la demo.',
+    'googleSignIn':'📺 Demo: No hay login en la demo.',
+    'adminGenerateLicenses':'📺 Demo: Función solo en la versión real.',
+    'adminRevokeLicense':'📺 Demo: Función solo en la versión real.',
+    'adminDownloadLicensesCSV':'📺 Demo: Función solo en la versión real.',
+    'adminToggleCommunityAdmin':'📺 Demo: Función solo en la versión real.',
+    'openStage2':'📺 Demo: Esta comunidad ya tiene la Etapa 2 abierta.',
+    'resetStage2':'📺 Demo: Función solo para super-admin.',
+    'adminDeleteUser':'📺 Demo: No puedes eliminar usuarios aquí.',
+    'adminAssignToCommunity':'📺 Demo: Función solo en la versión real.',
+    'moveMember':'📺 Demo: Función solo en la versión real.',
+    'adminDeleteCommunity':'📺 Demo: No puedes eliminar comunidades aquí.',
+    'adminRegenerateInviteCode':'📺 Demo: Función solo en la versión real.',
+    'adminEditCommunityName':'📺 Demo: Función solo en la versión real.',
+    'adminRestoreBackup':'📺 Demo: Función solo en la versión real.',
+    'adminDownloadBackup':'📺 Demo: Función solo en la versión real.',
+    'showEditName':'📺 Demo: No puedes cambiar el nombre del visitante.',
+    'doSaveDisplayName':'📺 Demo: No aplica.',
+    'showSuperAdminInput':'📺 Demo: No aplica.',
+    'showSuperAdminLink':'📺 Demo: No aplica.',
+    'adminRandomFillGroups':'📺 Demo: Usa el botón "Llenar al azar" del usuario para jugar.',
+    // DISABLE screenshots in demo
+    'captureGroups':'📺 Demo: La captura de pantalla está disponible solo en la versión real. ¡Compra tu licencia!',
+    'captureBracket':'📺 Demo: La captura de pantalla está disponible solo en la versión real. ¡Compra tu licencia!',
+  };
+  for(const fn in blockedFns){
     if(typeof window[fn]==='function'){
-      window[fn]=demoBlock;
+      window[fn]=demoBlock(blockedFns[fn]);
     }
   }
   // Override signOut to redirect to landing
   window.signOut=function(){window.location.href='https://quinielachida.com/';};
-  // Disable backup download (it would still work but no point)
-  window.adminDownloadBackup=demoBlock;
-  // Override openStage2 with friendly demo message
-  window.openStage2=demoBlock;
-  window.resetStage2=demoBlock;
-  console.log('[DEMO] All write actions intercepted. Browse freely!');
+  console.log('[DEMO] Playground mode active — visitor can modify their own picks.');
+
+  // Block scheduleSavePicks and saveAdminResults — they would try to write to Firebase
+  // (already silenced by mock db, but be explicit)
+  if(typeof window.scheduleSavePicks==='function'){
+    window.scheduleSavePicks=function(){/* silent no-op in demo */};
+  }
+  if(typeof window.saveAdminResults==='function'){
+    window.saveAdminResults=function(){/* silent no-op in demo */};
+  }
+  // Restrict setGroupMatch: only Group A is editable in demo
+  if(typeof window.setGroupMatch==='function'){
+    const orig=window.setGroupMatch;
+    window.setGroupMatch=function(g,mi,side,val,adm){
+      if(g!=='A'){
+        // Show toast notification (less intrusive than alert)
+        showDemoToast('📺 Solo puedes llenar el Grupo A en la demo. ¡Compra tu licencia para llenar todo!');
+        return;
+      }
+      // Allow Group A
+      return orig.apply(this,arguments);
+    };
+  }
+  // Helper: lightweight toast for demo
+  window.showDemoToast=function(msg){
+    let t=document.getElementById('demo-toast');
+    if(t)t.remove();
+    t=document.createElement('div');
+    t.id='demo-toast';
+    t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:99996;background:#0f172a;color:#fff;padding:13px 22px;border-radius:11px;font-size:13px;font-weight:600;font-family:DM Sans,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center;line-height:1.4;animation:demoToastIn .3s ease';
+    t.textContent=msg;
+    document.body.appendChild(t);
+    setTimeout(()=>{
+      t.style.animation='demoToastOut .3s ease';
+      setTimeout(()=>t.remove(),300);
+    },3500);
+  };
+  // Animations for toast and tour
+  const animStyle=document.createElement('style');
+  animStyle.textContent='@keyframes fadeInOverlay{from{opacity:0}to{opacity:1}}@keyframes slideInUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}@keyframes demoToastIn{from{opacity:0;transform:translateX(-50%) translateY(20px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}@keyframes demoToastOut{from{opacity:1;transform:translateX(-50%) translateY(0)}to{opacity:0;transform:translateX(-50%) translateY(20px)}}@keyframes demoHighlight{0%,100%{box-shadow:0 0 0 9999px rgba(0,0,0,.55),0 0 0 0 rgba(245,158,11,0)}50%{box-shadow:0 0 0 9999px rgba(0,0,0,.55),0 0 30px 10px rgba(245,158,11,.5)}}@keyframes demoFloatUp{0%{opacity:0;transform:translate(-50%,0)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,-40px)}}';
+  document.head.appendChild(animStyle);
 })();
+
+// ═══════════════════════════════════════════════════════════════
+// DEMO TOUR — Simple slideshow with embedded illustrations
+// 8 steps with auto-navigation between tabs (no DOM highlighting)
+// ═══════════════════════════════════════════════════════════════
+
+// SVG illustrations for each step
+const DEMO_TOUR_IMAGES={
+  welcome:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="100%" style="display:block;border-radius:12px;background:linear-gradient(135deg,#dbeafe,#bfdbfe)">
+      <text x="200" y="115" font-family="Arial" font-weight="800" font-size="72" fill="#1e40af" text-anchor="middle">⚽</text>
+      <text x="200" y="160" font-family="Arial" font-weight="800" font-size="20" fill="#1e40af" text-anchor="middle">Quiniela Chida</text>
+    </svg>
+  `),
+  ranking:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="100%" style="display:block;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb">
+      <text x="20" y="28" font-family="Arial" font-weight="800" font-size="14" fill="#0f172a">🏆 Ranking · Compas Demo</text>
+      <rect x="14" y="42" width="372" height="36" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="2"/>
+      <text x="28" y="65" font-family="Arial" font-weight="800" font-size="14" fill="#92400e">🥇</text>
+      <circle cx="60" cy="60" r="10" fill="#2563eb"/>
+      <text x="78" y="65" font-family="Arial" font-weight="700" font-size="12" fill="#0f172a">Sergio</text>
+      <text x="350" y="65" font-family="Arial" font-weight="800" font-size="14" fill="#92400e" text-anchor="end">87 pts</text>
+      <rect x="14" y="84" width="372" height="34" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <text x="28" y="106" font-family="Arial" font-weight="800" font-size="14" fill="#64748b">🥈</text>
+      <circle cx="60" cy="101" r="10" fill="#db2777"/>
+      <text x="78" y="106" font-family="Arial" font-weight="700" font-size="12" fill="#0f172a">María</text>
+      <text x="350" y="106" font-family="Arial" font-weight="800" font-size="13" fill="#0f172a" text-anchor="end">82 pts</text>
+      <rect x="14" y="124" width="372" height="34" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <text x="28" y="146" font-family="Arial" font-weight="800" font-size="14" fill="#cd7f32">🥉</text>
+      <circle cx="60" cy="141" r="10" fill="#16a34a"/>
+      <text x="78" y="146" font-family="Arial" font-weight="700" font-size="12" fill="#0f172a">Juan 🇲🇽</text>
+      <text x="350" y="146" font-family="Arial" font-weight="800" font-size="13" fill="#0f172a" text-anchor="end">76 pts</text>
+      <rect x="14" y="164" width="372" height="34" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <text x="36" y="186" font-family="Arial" font-weight="700" font-size="12" fill="#64748b">4</text>
+      <circle cx="60" cy="181" r="10" fill="#9333ea"/>
+      <text x="78" y="186" font-family="Arial" font-weight="700" font-size="12" fill="#0f172a">Lupita</text>
+      <text x="350" y="186" font-family="Arial" font-weight="700" font-size="13" fill="#475569" text-anchor="end">69 pts</text>
+    </svg>
+  `),
+  grupos:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="100%" style="display:block;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb">
+      <text x="20" y="28" font-family="Arial" font-weight="800" font-size="14" fill="#0f172a">⚽ Grupo A</text>
+      <rect x="14" y="42" width="372" height="38" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="22" y="66" font-family="Arial" font-size="11" fill="#0f172a">🇲🇽 México</text>
+      <rect x="170" y="51" width="32" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/>
+      <text x="186" y="67" font-family="Arial" font-weight="800" font-size="13" fill="#92400e" text-anchor="middle">2</text>
+      <text x="216" y="66" font-family="Arial" font-size="10" fill="#64748b">vs</text>
+      <rect x="230" y="51" width="32" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/>
+      <text x="246" y="67" font-family="Arial" font-weight="800" font-size="13" fill="#92400e" text-anchor="middle">1</text>
+      <text x="270" y="66" font-family="Arial" font-size="11" fill="#0f172a">🇰🇷 Corea</text>
+      <rect x="14" y="86" width="372" height="38" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="22" y="110" font-family="Arial" font-size="11" fill="#0f172a">🇨🇿 Rep. Checa</text>
+      <rect x="170" y="95" width="32" height="22" rx="4" fill="#fff" stroke="#cbd5e1" stroke-dasharray="3,2"/>
+      <text x="186" y="111" font-family="Arial" font-weight="700" font-size="13" fill="#94a3b8" text-anchor="middle">—</text>
+      <text x="216" y="110" font-family="Arial" font-size="10" fill="#64748b">vs</text>
+      <rect x="230" y="95" width="32" height="22" rx="4" fill="#fff" stroke="#cbd5e1" stroke-dasharray="3,2"/>
+      <text x="246" y="111" font-family="Arial" font-weight="700" font-size="13" fill="#94a3b8" text-anchor="middle">—</text>
+      <text x="270" y="110" font-family="Arial" font-size="11" fill="#0f172a">🇿🇦 Sudáfrica</text>
+      <rect x="14" y="138" width="372" height="64" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+      <text x="200" y="160" font-family="Arial" font-weight="800" font-size="12" fill="#92400e" text-anchor="middle">📊 Tabla del Grupo (automática)</text>
+      <text x="22" y="180" font-family="Arial" font-weight="700" font-size="10" fill="#78350f">1° 🇲🇽 México</text>
+      <text x="220" y="180" font-family="Arial" font-weight="700" font-size="10" fill="#78350f">3 pts</text>
+      <text x="22" y="195" font-family="Arial" font-weight="700" font-size="10" fill="#78350f">2° 🇰🇷 Corea</text>
+      <text x="220" y="195" font-family="Arial" font-weight="700" font-size="10" fill="#78350f">0 pts</text>
+    </svg>
+  `),
+  terceros:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="100%" style="display:block;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb">
+      <text x="20" y="28" font-family="Arial" font-weight="800" font-size="14" fill="#0f172a">🏅 Los 8 Mejores Terceros</text>
+      <text x="20" y="45" font-family="Arial" font-size="10" fill="#64748b">Se calculan automáticamente según reglas FIFA</text>
+      <rect x="14" y="56" width="180" height="32" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="22" y="76" font-family="Arial" font-weight="700" font-size="11" fill="#0f172a">1️⃣ 🇲🇽 México</text>
+      <text x="186" y="76" font-family="Arial" font-weight="700" font-size="11" fill="#16a34a" text-anchor="end">7 pts</text>
+      <rect x="204" y="56" width="180" height="32" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="212" y="76" font-family="Arial" font-weight="700" font-size="11" fill="#0f172a">2️⃣ 🇧🇷 Brasil</text>
+      <text x="376" y="76" font-family="Arial" font-weight="700" font-size="11" fill="#16a34a" text-anchor="end">7 pts</text>
+      <rect x="14" y="94" width="180" height="32" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="22" y="114" font-family="Arial" font-weight="700" font-size="11" fill="#0f172a">3️⃣ 🇪🇸 España</text>
+      <text x="186" y="114" font-family="Arial" font-weight="700" font-size="11" fill="#16a34a" text-anchor="end">6 pts</text>
+      <rect x="204" y="94" width="180" height="32" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="212" y="114" font-family="Arial" font-weight="700" font-size="11" fill="#0f172a">4️⃣ 🇦🇷 Argentina</text>
+      <text x="376" y="114" font-family="Arial" font-weight="700" font-size="11" fill="#16a34a" text-anchor="end">6 pts</text>
+      <rect x="14" y="132" width="370" height="50" rx="8" fill="#dbeafe" stroke="#93c5fd"/>
+      <text x="22" y="153" font-family="Arial" font-weight="800" font-size="11" fill="#1e40af">✨ Calculado automáticamente</text>
+      <text x="22" y="170" font-family="Arial" font-size="10" fill="#1e3a8a">Ya no más broncas de quién pasa y quién no</text>
+    </svg>
+  `),
+  bracket:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="100%" style="display:block;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb">
+      <text x="200" y="22" font-family="Arial" font-weight="800" font-size="13" fill="#0f172a" text-anchor="middle">🏆 Bracket Eliminatorio</text>
+      <rect x="10" y="38" width="70" height="24" rx="4" fill="#fff" stroke="#cbd5e1"/>
+      <text x="45" y="54" font-family="Arial" font-size="9" fill="#0f172a" text-anchor="middle">🇲🇽 México</text>
+      <rect x="10" y="66" width="70" height="24" rx="4" fill="#e0f2fe" stroke="#0284c7"/>
+      <text x="45" y="82" font-family="Arial" font-size="9" font-weight="800" fill="#0c4a6e" text-anchor="middle">🇧🇷 Brasil</text>
+      <line x1="80" y1="78" x2="100" y2="78" stroke="#cbd5e1"/>
+      <rect x="100" y="62" width="70" height="32" rx="4" fill="#fef3c7" stroke="#f59e0b"/>
+      <text x="135" y="82" font-family="Arial" font-size="9" font-weight="800" fill="#78350f" text-anchor="middle">🇧🇷 Brasil</text>
+      <line x1="170" y1="78" x2="190" y2="78" stroke="#cbd5e1"/>
+      <rect x="190" y="58" width="80" height="40" rx="5" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+      <text x="230" y="76" font-family="Arial" font-size="10" font-weight="800" fill="#14532d" text-anchor="middle">🇧🇷 Brasil</text>
+      <text x="230" y="90" font-family="Arial" font-size="8" fill="#166534" text-anchor="middle">CAMPEÓN</text>
+      <text x="200" y="120" font-family="Arial" font-size="20" fill="#16a34a" text-anchor="middle">🏆</text>
+      <rect x="10" y="142" width="70" height="24" rx="4" fill="#fff" stroke="#cbd5e1"/>
+      <text x="45" y="158" font-family="Arial" font-size="9" fill="#0f172a" text-anchor="middle">🇦🇷 Argentina</text>
+      <rect x="10" y="170" width="70" height="24" rx="4" fill="#fff" stroke="#cbd5e1"/>
+      <text x="45" y="186" font-family="Arial" font-size="9" fill="#0f172a" text-anchor="middle">🇩🇪 Alemania</text>
+      <line x1="80" y1="182" x2="100" y2="182" stroke="#cbd5e1"/>
+      <rect x="100" y="166" width="70" height="32" rx="4" fill="#fff" stroke="#cbd5e1"/>
+      <text x="135" y="186" font-family="Arial" font-size="9" fill="#0f172a" text-anchor="middle">🇦🇷 Argentina</text>
+      <line x1="170" y1="182" x2="190" y2="182" stroke="#cbd5e1"/>
+      <rect x="280" y="140" width="110" height="60" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <text x="335" y="158" font-family="Arial" font-weight="800" font-size="10" fill="#0f172a" text-anchor="middle">Tus puntos</text>
+      <text x="335" y="175" font-family="Arial" font-weight="800" font-size="18" fill="#2563eb" text-anchor="middle">+12 pts</text>
+      <text x="335" y="191" font-family="Arial" font-size="8" fill="#64748b" text-anchor="middle">por aciertos</text>
+    </svg>
+  `),
+  admin_panel:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="100%" style="display:block;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb">
+      <rect x="0" y="0" width="400" height="32" fill="#f59e0b"/>
+      <text x="14" y="22" font-family="Arial" font-weight="800" font-size="13" fill="#fff">⚙️ Admin · Compas Demo</text>
+      <rect x="14" y="46" width="372" height="50" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+      <text x="22" y="68" font-family="Arial" font-weight="800" font-size="11" fill="#14532d">🏆 Modo Torneo · Etapa 2 abierta ✅</text>
+      <text x="22" y="84" font-family="Arial" font-size="9" fill="#166534">Los participantes pueden llenar su bracket</text>
+      <rect x="14" y="108" width="118" height="100" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <circle cx="32" cy="128" r="10" fill="#2563eb"/>
+      <text x="48" y="132" font-family="Arial" font-weight="700" font-size="10" fill="#0f172a">Sergio</text>
+      <text x="48" y="146" font-family="Arial" font-size="9" fill="#64748b">87 pts</text>
+      <circle cx="32" cy="166" r="10" fill="#db2777"/>
+      <text x="48" y="170" font-family="Arial" font-weight="700" font-size="10" fill="#0f172a">María</text>
+      <text x="48" y="184" font-family="Arial" font-size="9" fill="#64748b">82 pts</text>
+      <rect x="141" y="108" width="118" height="100" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <text x="151" y="128" font-family="Arial" font-weight="800" font-size="10" fill="#0f172a">👥 12 miembros</text>
+      <text x="151" y="146" font-family="Arial" font-size="9" fill="#64748b">Código: DEMO123</text>
+      <rect x="151" y="160" width="98" height="28" rx="6" fill="#2563eb"/>
+      <text x="200" y="178" font-family="Arial" font-weight="700" font-size="10" fill="#fff" text-anchor="middle">+ Invitar</text>
+      <rect x="268" y="108" width="118" height="100" rx="8" fill="#fff" stroke="#e5e7eb"/>
+      <text x="278" y="128" font-family="Arial" font-weight="800" font-size="10" fill="#0f172a">📊 Estadísticas</text>
+      <rect x="278" y="138" width="100" height="6" rx="3" fill="#dbeafe"/>
+      <rect x="278" y="138" width="78" height="6" rx="3" fill="#2563eb"/>
+      <text x="278" y="160" font-family="Arial" font-size="8" fill="#64748b">65% han llenado</text>
+      <text x="278" y="178" font-family="Arial" font-size="8" fill="#64748b">Promedio: 67 pts</text>
+    </svg>
+  `),
+  admin_results:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="100%" style="display:block;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb">
+      <rect x="0" y="0" width="400" height="32" fill="#f59e0b"/>
+      <text x="14" y="22" font-family="Arial" font-weight="800" font-size="13" fill="#fff">📝 Rellenar Resultados · Grupo A</text>
+      <rect x="14" y="46" width="372" height="38" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="22" y="70" font-family="Arial" font-size="11" fill="#0f172a">🇲🇽 México</text>
+      <rect x="180" y="55" width="32" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/>
+      <text x="196" y="71" font-family="Arial" font-weight="800" font-size="13" fill="#92400e" text-anchor="middle">2</text>
+      <text x="216" y="70" font-family="Arial" font-size="10" fill="#64748b">vs</text>
+      <rect x="230" y="55" width="32" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/>
+      <text x="246" y="71" font-family="Arial" font-weight="800" font-size="13" fill="#92400e" text-anchor="middle">1</text>
+      <text x="270" y="70" font-family="Arial" font-size="11" fill="#0f172a">Corea 🇰🇷</text>
+      <rect x="14" y="92" width="372" height="38" rx="6" fill="#fff" stroke="#e5e7eb"/>
+      <text x="22" y="116" font-family="Arial" font-size="11" fill="#0f172a">🇨🇿 Rep. Checa</text>
+      <rect x="180" y="101" width="32" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/>
+      <text x="196" y="117" font-family="Arial" font-weight="800" font-size="13" fill="#92400e" text-anchor="middle">0</text>
+      <text x="216" y="116" font-family="Arial" font-size="10" fill="#64748b">vs</text>
+      <rect x="230" y="101" width="32" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/>
+      <text x="246" y="117" font-family="Arial" font-weight="800" font-size="13" fill="#92400e" text-anchor="middle">3</text>
+      <text x="270" y="116" font-family="Arial" font-size="11" fill="#0f172a">Sudáfrica 🇿🇦</text>
+      <rect x="14" y="148" width="372" height="56" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+      <text x="22" y="168" font-family="Arial" font-weight="800" font-size="11" fill="#1e40af">⚡ Los puntos se calculan automáticamente</text>
+      <text x="22" y="184" font-family="Arial" font-size="9" fill="#1e3a8a">Sergio: +3 pts (marcador exacto)</text>
+      <text x="22" y="196" font-family="Arial" font-size="9" fill="#1e3a8a">María: +1 pt (ganador correcto)</text>
+    </svg>
+  `),
+  final:'data:image/svg+xml;utf8,'+encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="100%" style="display:block;border-radius:12px;background:linear-gradient(135deg,#dcfce7,#bbf7d0)">
+      <text x="200" y="80" font-family="Arial" font-weight="800" font-size="56" fill="#166534" text-anchor="middle">🏆</text>
+      <text x="200" y="125" font-family="Arial" font-weight="800" font-size="20" fill="#14532d" text-anchor="middle">$15 USD</text>
+      <text x="200" y="150" font-family="Arial" font-size="13" fill="#166534" text-anchor="middle">una sola vez · hasta 50 amigos</text>
+      <text x="200" y="178" font-family="Arial" font-weight="700" font-size="12" fill="#15803d" text-anchor="middle">Tus invitados juegan GRATIS</text>
+    </svg>
+  `)
+};
+
+const DEMO_TOUR_STEPS=[
+  {
+    image:'welcome',
+    tab:'dashboard',
+    title:'👋 ¡Bienvenido a la demo!',
+    body:'Te voy a guiar por Quiniela Chida en 8 pasos. Verás cómo se ve para tus amigos Y cómo lo administras tú.',
+    btnNext:'Empezar tour →',
+    btnSkip:'Saltar tour'
+  },
+  {
+    image:'ranking',
+    tab:'dashboard',
+    title:'📊 Tabla de Ranking en vivo',
+    body:'Esta es la tabla con todos los jugadores ordenados por puntos. Los puntos se actualizan SOLOS después de cada partido del Mundial. Click en cualquier amigo te muestra SU bracket.',
+    btnNext:'Siguiente →'
+  },
+  {
+    image:'grupos',
+    tab:'grupos',
+    title:'⚽ Fase de Grupos',
+    body:'Los 72 partidos del Mundial 2026, con sus fechas y sedes oficiales. Cada jugador llena marcadores y gana puntos por acertar. <strong>Cuando termines el tour, te dejé el Grupo A vacío para que pruebes</strong> — fíjate cómo cambia la tabla 😉',
+    btnNext:'Siguiente →'
+  },
+  {
+    image:'terceros',
+    tab:'grupos',
+    title:'🏅 Los 8 Mejores Terceros',
+    body:'Se calculan AUTOMÁTICAMENTE según las reglas oficiales FIFA (Annex C). No más confusiones de quién pasa y quién no. La app hace toda la matemática por ti.',
+    btnNext:'Siguiente →'
+  },
+  {
+    image:'bracket',
+    tab:'r32',
+    title:'🏆 Bracket interactivo',
+    body:'Cada quien predice quién avanza ronda por ronda hasta el campeón. Aciertos en 16avos = 2 pts, octavos = 3 pts, cuartos = 4 pts, semis = 5 pts, campeón = 8 pts. Visual hermoso en cualquier dispositivo.',
+    btnNext:'Siguiente →'
+  },
+  {
+    image:'admin_panel',
+    tab:'dashboard',
+    title:'⚙️ Tu vista como Admin',
+    body:'<strong>Tú serás el administrador de tu quiniela.</strong> Desde tu panel ves todas tus quinielas, miembros, estadísticas, y controlas TODO sin complicaciones.',
+    btnNext:'Siguiente →'
+  },
+  {
+    image:'admin_results',
+    tab:'dashboard',
+    title:'📝 Llenar Resultados Oficiales',
+    body:'Después de cada partido del Mundial real, tú metes los marcadores oficiales (toma 30 segundos por partido). La app calcula los puntos de TODOS los participantes automáticamente.',
+    btnNext:'Siguiente →'
+  },
+  {
+    image:'final',
+    tab:'dashboard',
+    title:'🎉 ¿Te late lo que viste?',
+    body:'Quiniela Chida es así de simple. <strong>$15 USD una sola vez</strong> = tu propia quiniela con hasta 50 amigos. Tus invitados juegan GRATIS. Cierra el tour para seguir explorando, o compra ahora mismo.',
+    btnNext:'🛒 Comprar ahora ($15)',
+    finalCta:true
+  }
+];
+
+let _demoTourStep=0;
+function startDemoTour(){
+  _demoTourStep=0;
+  showDemoTourStep();
+}
+function showDemoTourStep(){
+  const step=DEMO_TOUR_STEPS[_demoTourStep];
+  if(!step){closeDemoTour();return;}
+  // Navigate to the target tab if needed
+  if(step.tab&&typeof S!=='undefined'&&S.tab!==step.tab){
+    if(typeof goTab==='function'){goTab(step.tab);}
+    else{S.tab=step.tab;if(typeof render==='function')render();}
+  }
+  // Render the modal
+  renderDemoTourModal(step);
+}
+function renderDemoTourModal(step){
+  // Remove old modal
+  document.querySelectorAll('.demo-tour-element').forEach(el=>el.remove());
+
+  // Backdrop with blur
+  const backdrop=document.createElement('div');
+  backdrop.className='demo-tour-element';
+  backdrop.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:99990;animation:fadeInOverlay .25s ease';
+  document.body.appendChild(backdrop);
+
+  // Modal
+  const modal=document.createElement('div');
+  modal.className='demo-tour-element';
+  modal.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:99992;background:#fff;border-radius:18px;padding:24px 22px 20px;max-width:440px;width:calc(100% - 24px);box-shadow:0 20px 60px rgba(0,0,0,.4);animation:slideInUp .35s ease;font-family:DM Sans,sans-serif;max-height:calc(100vh - 100px);overflow-y:auto';
+
+  const isFinalCta=!!step.finalCta;
+  const imgSrc=step.image&&DEMO_TOUR_IMAGES[step.image]?DEMO_TOUR_IMAGES[step.image]:null;
+
+  modal.innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="font-size:11px;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:1.2px">Paso ${_demoTourStep+1} de ${DEMO_TOUR_STEPS.length}</div>
+      <button onclick="closeDemoTour()" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:18px;padding:0;line-height:1" title="Cerrar tour">✕</button>
+    </div>
+    <div style="height:5px;background:#f1f5f9;border-radius:3px;overflow:hidden;margin-bottom:16px">
+      <div style="height:100%;background:linear-gradient(90deg,#f59e0b,#d97706);width:${((_demoTourStep+1)/DEMO_TOUR_STEPS.length*100)}%;transition:width .35s ease;border-radius:3px"></div>
+    </div>
+    ${imgSrc?`<div style="margin-bottom:14px"><img src="${imgSrc}" alt="" style="width:100%;display:block;border-radius:10px"/></div>`:''}
+    <div style="font-family:Outfit,sans-serif;font-size:19px;font-weight:800;color:#0f172a;margin-bottom:10px;line-height:1.25">${step.title}</div>
+    <div style="font-size:13.5px;color:#475569;line-height:1.55;margin-bottom:18px">${step.body}</div>
+    <div style="display:flex;gap:8px;${isFinalCta?'flex-direction:column':''}">
+      ${isFinalCta?
+        `<a href="https://criscriscris.gumroad.com/l/quinielachida" target="_blank" onclick="closeDemoTour();celebrateDemoTour()" style="padding:13px;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;border-radius:11px;text-decoration:none;font-size:14px;font-weight:800;display:block;text-align:center">${step.btnNext}</a>
+         <button onclick="closeDemoTour();celebrateDemoTour()" style="padding:10px;background:transparent;border:none;color:#64748b;cursor:pointer;font-size:12px;font-weight:600">Seguir explorando la demo</button>`:
+        `${_demoTourStep>0?`<button onclick="prevDemoTourStep()" style="padding:11px 14px;background:#f1f5f9;border:none;border-radius:10px;cursor:pointer;font-size:13px;font-weight:700;color:#475569;font-family:DM Sans,sans-serif">← Atrás</button>`:''}
+         <button onclick="nextDemoTourStep()" style="padding:11px 16px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:13px;font-weight:800;font-family:DM Sans,sans-serif;flex:1">${step.btnNext}</button>
+         ${step.btnSkip?`<button onclick="closeDemoTour()" style="padding:11px 12px;background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:12px;font-weight:600">${step.btnSkip}</button>`:''}`
+      }
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+function nextDemoTourStep(){
+  _demoTourStep++;
+  if(_demoTourStep>=DEMO_TOUR_STEPS.length){closeDemoTour();return;}
+  showDemoTourStep();
+}
+function prevDemoTourStep(){
+  _demoTourStep=Math.max(0,_demoTourStep-1);
+  showDemoTourStep();
+}
+function closeDemoTour(){
+  document.querySelectorAll('.demo-tour-element').forEach(el=>{
+    el.style.animation='fadeInOverlay .2s ease reverse';
+    setTimeout(()=>el.remove(),200);
+  });
+  try{sessionStorage.setItem('demoTourCompleted','1');}catch(e){}
+}
+
+// Confetti effect at the end of tour
+function celebrateDemoTour(){
+  const colors=['#f59e0b','#16a34a','#2563eb','#dc2626','#9333ea','#06b6d4'];
+  for(let i=0;i<60;i++){
+    const c=document.createElement('div');
+    const col=colors[Math.floor(Math.random()*colors.length)];
+    c.style.cssText=`position:fixed;width:9px;height:9px;background:${col};top:-15px;left:${Math.random()*100}%;z-index:99995;border-radius:2px;pointer-events:none;animation:confettiFall ${1.8+Math.random()*1.2}s ease-out forwards`;
+    c.style.transform=`rotate(${Math.random()*360}deg)`;
+    document.body.appendChild(c);
+    setTimeout(()=>c.remove(),3500);
+  }
+}
+const confettiStyle=document.createElement('style');
+confettiStyle.textContent='@keyframes confettiFall{to{top:110%;transform:rotate(720deg)}}';
+document.head.appendChild(confettiStyle);
+
+function maybeStartDemoTour(){
+  try{
+    if(sessionStorage.getItem('demoTourCompleted'))return;
+  }catch(e){}
+  setTimeout(startDemoTour,800);
+}
+
+function addDemoRestartTourBtn(){
+  // No-op: button is in the demo banner now
+}
+
+
+// Inactivity-based sale modal (after 90 seconds of no interaction)
+let _demoIdleTimer=null;
+let _demoSaleShown=false;
+function resetDemoIdleTimer(){
+  if(_demoSaleShown)return;
+  clearTimeout(_demoIdleTimer);
+  _demoIdleTimer=setTimeout(showDemoFinalSale,90000);
+}
+function showDemoFinalSale(){
+  if(_demoSaleShown)return;
+  _demoSaleShown=true;
+  if(document.querySelector('.demo-tour-element'))return;
+  const m=document.createElement('div');
+  m.id='demo-sale-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99997;display:flex;align-items:center;justify-content:center;padding:20px;font-family:DM Sans,sans-serif;animation:fadeInOverlay .3s ease';
+  m.innerHTML=`
+    <div style="background:#fff;border-radius:18px;max-width:440px;width:100%;padding:28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3);animation:slideInUp .35s ease;text-align:center">
+      <div style="font-size:48px;margin-bottom:8px">🏆</div>
+      <div style="font-family:Outfit,sans-serif;font-size:22px;font-weight:800;color:#0f172a;margin-bottom:8px;line-height:1.2">¿Te late lo que viste?</div>
+      <div style="font-size:14px;color:#475569;line-height:1.55;margin-bottom:18px">Arma tu propia quiniela del Mundial 2026 con tus amigos</div>
+      <div style="background:#f0fdf4;border-radius:11px;padding:14px;margin-bottom:18px;text-align:left;display:flex;flex-direction:column;gap:6px">
+        <div style="font-size:13px;color:#166534;font-weight:700">✅ Hasta 50 personas</div>
+        <div style="font-size:13px;color:#166534;font-weight:700">✅ Activación inmediata</div>
+        <div style="font-size:13px;color:#166534;font-weight:700">✅ $15 USD una sola vez</div>
+        <div style="font-size:13px;color:#166534;font-weight:700">✅ Tus amigos juegan GRATIS</div>
+      </div>
+      <a href="https://criscriscris.gumroad.com/l/quinielachida" target="_blank" onclick="closeDemoSale()" style="padding:14px;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;border-radius:11px;text-decoration:none;font-size:14px;font-weight:800;display:block;margin-bottom:8px">🛒 Comprar ahora ($15 USD)</a>
+      <button onclick="closeDemoSale()" style="padding:9px;background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:12px;font-weight:600">Seguir explorando</button>
+    </div>
+  `;
+  document.body.appendChild(m);
+}
+function closeDemoSale(){
+  const m=document.getElementById('demo-sale-modal');
+  if(m){m.style.animation='fadeInOverlay .2s ease reverse';setTimeout(()=>m.remove(),200);}
+}
+document.addEventListener('click',resetDemoIdleTimer,true);
+document.addEventListener('touchstart',resetDemoIdleTimer,true);
+
+// Start tour when app is loaded
+window.addEventListener('load',()=>{
+  setTimeout(()=>{
+    maybeStartDemoTour();
+    resetDemoIdleTimer();
+    addDemoRestartTourBtn();
+  },500);
+});
 </script>
 </body>
 </html>
